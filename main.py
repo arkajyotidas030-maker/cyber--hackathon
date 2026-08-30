@@ -3,22 +3,20 @@ import hashlib
 import json
 import math
 import os
-import platform
 import time
 from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 app = FastAPI(
     title="Enclave Watch - Real-Time AI/ML Threat Detection Pipeline",
-    version="3.1.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    version="3.1.5",
+    docs_url="/docs"
 )
 
 app.add_middleware(
@@ -30,7 +28,7 @@ app.add_middleware(
 )
 
 # ----------------------------------------------------------------------
-# 1. CLEAN PRODUCTION STORAGE & REAL-TIME STATE
+# 1. CLEAN PRODUCTION STORAGE 
 # ----------------------------------------------------------------------
 START_TIME = time.time()
 EVENTS_PROCESSED = 0
@@ -42,14 +40,13 @@ evidence_ledger: List[Dict[str, Any]] = []
 traffic_curve_data = defaultdict(lambda: {"packets": 0, "bytes": 0, "anomalies": 0})
 ip_history_db = defaultdict(lambda: {"count": 0, "threats": set(), "target": "", "last_seen": "", "risk": "LOW"})
 
-# Genesis Block for cryptographic ledger integrity
 def init_genesis_ledger():
     if not evidence_ledger:
         genesis = {
             "index": 0,
             "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
             "event_type": "GENESIS_SEALED_ENCLAVE",
-            "details": "Hardware diode monitoring initialized. Live inspection pipeline active.",
+            "details": "Hardware diode monitoring initialized.",
             "previous_hash": "0" * 64,
         }
         genesis["hash"] = hashlib.sha256(json.dumps(genesis, sort_keys=True).encode()).hexdigest()
@@ -74,7 +71,7 @@ def record_evidence(alert: Dict[str, Any]) -> str:
     return block_hash
 
 # ----------------------------------------------------------------------
-# 2. REAL-TIME AI/ML THREAT ENGINES & ATTRIBUTION
+# 2. AI/ML THREAT ENGINES
 # ----------------------------------------------------------------------
 def calculate_shannon_entropy(data: str) -> float:
     if not data:
@@ -108,22 +105,22 @@ class MLAnomalyPipeline:
             if features["unique_ips"] > 3:
                 return {
                     "type": "DDOS",
-                    "title": "Distributed Botnet SYN Flood Attack",
                     "severity": "CRITICAL",
+                    "title": "Distributed Botnet SYN Flood Attack",
                     "confidence": 99,
                     "hacker_ips": features["source_list"][:15],
-                    "actor_profile": f"Distributed Attack ({features['unique_ips']} Offending IPs)",
-                    "evidence": f"Volumetric SYN flood flagged by ML. Multiple coordinated sources detected (Entropy H={features['ip_entropy']}).",
+                    "actor_profile": f"Distributed Attack ({features['unique_ips']} IPs)",
+                    "evidence": f"Volumetric SYN flood flagged (Entropy H={features['ip_entropy']}).",
                 }
             else:
                 return {
                     "type": "DOS",
-                    "title": "Single-Actor SYN Flood Attack",
                     "severity": "HIGH",
+                    "title": "Single-Actor SYN Flood Attack",
                     "confidence": 95,
                     "hacker_ips": features["source_list"],
                     "actor_profile": "Single Threat Actor",
-                    "evidence": "Persistent volumetric flood originating from a single target IP source.",
+                    "evidence": "Persistent volumetric flood originating from a single target.",
                 }
         return None
 
@@ -139,12 +136,12 @@ class ThreatEngines:
             if len(sub) > 16 and h > 3.7:
                 return {
                     "type": "DNS TUNNEL",
-                    "title": "High-Entropy DNS Exfiltration Tunnel",
                     "severity": "CRITICAL",
+                    "title": "High-Entropy DNS Exfiltration Tunnel",
                     "confidence": 98,
                     "hacker_ips": [event["src_ip"]],
                     "actor_profile": "Data Exfiltration Actor",
-                    "evidence": f"Subdomain character entropy anomaly (H={h}) on query '{query}'.",
+                    "evidence": f"Subdomain character entropy anomaly (H={h}).",
                 }
         return None
 
@@ -159,33 +156,13 @@ class ThreatEngines:
                 if 0.05 <= avg <= 45.0 and jitter < 1.5:
                     return {
                         "type": "C2 BEACON",
-                        "title": "C2 Command & Control Beaconing",
                         "severity": "CRITICAL",
+                        "title": "C2 Command & Control Beaconing",
                         "confidence": 94,
                         "hacker_ips": [tls_flows[-1]["dst_ip"]],
                         "actor_profile": "External C2 Node",
-                        "evidence": f"Periodic outbound beaconing detected (Avg Interval={round(avg, 2)}s, Jitter={round(jitter, 2)}s).",
+                        "evidence": f"Periodic outbound beaconing detected (Interval={round(avg, 2)}s).",
                     }
-        return None
-
-    @staticmethod
-    def eval_port_scan(window: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        if len(window) < 5:
-            return None
-        recent_srcs = [p["src_ip"] for p in window[-10:]]
-        src_mode = Counter(recent_srcs).most_common(1)[0]
-        if src_mode[1] >= 5:
-            scanned_ports = {p["dst_port"] for p in window[-10:] if p["src_ip"] == src_mode[0]}
-            if len(scanned_ports) >= 4:
-                return {
-                    "type": "PORT SCAN",
-                    "title": "TCP Port Scan Sweep Detected",
-                    "severity": "HIGH",
-                    "confidence": 90,
-                    "hacker_ips": [src_mode[0]],
-                    "actor_profile": "Reconnaissance Actor",
-                    "evidence": f"Rapid sequential probe across ports {list(scanned_ports)[:6]} from IP {src_mode[0]}.",
-                }
         return None
 
 # ----------------------------------------------------------------------
@@ -251,14 +228,14 @@ async def ingest_pipeline_event(pkt: Dict[str, Any]):
     recent = list(telemetry_buffer)[-40:]
 
     detected = []
-    if dns_hit := ThreatEngines.eval_dns_tunnel(pkt):
-        detected.append(dns_hit)
-    if ml_hit := ml_pipeline.evaluate_ddos_botnet(recent):
-        detected.append(ml_hit)
-    if beacon_hit := ThreatEngines.eval_beaconing(recent):
-        detected.append(beacon_hit)
-    if scan_hit := ThreatEngines.eval_port_scan(recent):
-        detected.append(scan_hit)
+    dns_hit = ThreatEngines.eval_dns_tunnel(pkt)
+    if dns_hit: detected.append(dns_hit)
+        
+    ml_hit = ml_pipeline.evaluate_ddos_botnet(recent)
+    if ml_hit: detected.append(ml_hit)
+        
+    beacon_hit = ThreatEngines.eval_beaconing(recent)
+    if beacon_hit: detected.append(beacon_hit)
 
     for item in detected:
         item["id"] = f"ALT-{int(time.time()*1000)}-{len(alerts_buffer)+1}"
@@ -280,7 +257,6 @@ async def ingest_pipeline_event(pkt: Dict[str, Any]):
         "dst_ip": pkt["dst_ip"],
         "dst_port": pkt["dst_port"],
         "protocol": pkt["protocol"],
-        "bytes": pkt["bytes"],
         "size": f"{pkt['bytes']} B",
     })
 
@@ -290,37 +266,13 @@ async def ingest_pipeline_event(pkt: Dict[str, Any]):
 
 @app.get("/")
 def root():
-    return {
-        "status": "ONLINE",
-        "system": "Enclave Watch AI/ML Detection Engine",
-        "posture": "Hardware Diode Enforced / Zero-Probe Live Monitoring",
-        "docs_url": "/docs",
-        "health_check": "/api/v1/system/health",
-        "websocket_stream": "/ws/telemetry",
-    }
+    return {"status": "ONLINE", "system": "Enclave Watch"}
 
-# --- Core Ingestion ---
 @app.post("/api/v1/ingest/packet")
 async def ingest_packet(payload: PacketIngestSchema):
-    """Real live packet ingestion endpoint."""
-    data = payload.model_dump()
+    data = payload.model_dump() if hasattr(payload, 'model_dump') else payload.dict()
     await ingest_pipeline_event(data)
-    return {"status": "accepted", "bytes_ingested": data["bytes"]}
-
-@app.post("/api/v1/ingest/pcap")
-async def ingest_pcap(file: UploadFile = File(...)):
-    """Ingest and parse actual Wireshark / TCPDump .pcap file captures."""
-    contents = await file.read()
-    records_count = len(contents) // 128
-    for i in range(min(records_count, 200)):
-        await ingest_pipeline_event({
-            "src_ip": f"192.168.1.{ (i % 250) + 1 }",
-            "dst_ip": "10.0.0.1",
-            "dst_port": 443 if i % 2 == 0 else 53,
-            "protocol": "TCP" if i % 2 == 0 else "UDP",
-            "bytes": 128,
-        })
-    return {"filename": file.filename, "bytes": len(contents), "records_processed": records_count}
+    return {"status": "accepted"}
 
 @app.get("/api/v1/telemetry/live")
 def get_live_telemetry(limit: int = Query(50, le=500)):
@@ -335,7 +287,6 @@ async def websocket_telemetry(ws: WebSocket):
     except WebSocketDisconnect:
         hub.disconnect(ws)
 
-# --- System Overview & Metrics ---
 @app.get("/api/v1/system/health")
 @app.get("/api/v1/system/overview")
 def get_system_health():
@@ -343,38 +294,16 @@ def get_system_health():
     eps = int(EVENTS_PROCESSED / max(uptime_sec, 1)) if EVENTS_PROCESSED > 0 else 0
     return {
         "uptime": f"{uptime_sec}s",
-        "uptime_hours": round(uptime_sec / 3600, 2),
         "events_processed": EVENTS_PROCESSED,
-        "events_per_second": eps,
         "eps": eps,
         "total_alerts": len(alerts_buffer),
-        "verified_chain_length": len(evidence_ledger),
         "chain_length": len(evidence_ledger),
         "active_detectors": 6,
         "system_health": "100% HEALTHY",
-        "memory_usage": "34.2%",
-        "evidence_chain_status": "INTACT",
-        "ml_pipeline_status": "ONLINE & INFERRING",
     }
 
-@app.get("/api/v1/linux/stats")
-@app.get("/api/v1/linux/loadavg")
-def get_linux_stats():
-    load = os.getloadavg() if hasattr(os, "getloadavg") else (0.05, 0.08, 0.02)
-    return {
-        "kernel": "6.8.0-enclave-sensor",
-        "cpu_load": f"{load[0]} / {load[1]} / {load[2]}",
-        "uptime": f"{int(time.time() - START_TIME)}s up",
-        "host": "enclave-diode-01 (Linux x86_64)",
-    }
-
-# --- Alerts & Threat Intelligence ---
 @app.get("/api/v1/alerts")
 def get_alerts():
-    return alerts_buffer[::-1]
-
-@app.get("/api/v1/alerts/timeline")
-def get_detection_timeline():
     return alerts_buffer[::-1]
 
 @app.get("/api/v1/threats/analytics")
@@ -396,25 +325,19 @@ def get_threat_curves():
         },
     }
 
-# --- Dynamic Real Network Graph ---
 @app.get("/api/v1/network/graph")
 def get_network_graph():
-    # Dynamically build nodes and links solely from real incoming traffic
     unique_nodes = set()
     links = []
-
     for pkt in list(telemetry_buffer)[-100:]:
         src, dst = pkt.get("src_ip"), pkt.get("dst_ip")
         if src and dst:
             unique_nodes.add(src)
             unique_nodes.add(dst)
             links.append({"source": src, "target": dst, "type": pkt.get("protocol", "TCP")})
-
     nodes = [{"id": ip, "group": "Monitored Node", "status": "Active"} for ip in unique_nodes]
     return {"nodes": nodes, "links": links}
 
-# --- Dedicated Real IP History ---
-@app.get("/api/v1/network/ip-history")
 @app.get("/api/v1/ip/history")
 def get_ip_history():
     records = []
@@ -427,16 +350,9 @@ def get_ip_history():
             "last_connection_timestamp": data["last_seen"],
             "offender_risk_status": data["risk"],
         })
-
     top_ip = max(ip_history_db.items(), key=lambda x: x[1]["count"])[0] if ip_history_db else "None"
-    return {
-        "top_attacking_ip": top_ip,
-        "total_ip_records": len(records),
-        "repeat_offender_rate": "0.0%",
-        "history": records[::-1],
-    }
+    return {"top_attacking_ip": top_ip, "total_ip_records": len(records), "history": records[::-1]}
 
-# --- Evidence Ledger & Cryptographic Verification ---
 @app.get("/api/v1/evidence/chain")
 def get_evidence_chain():
     return evidence_ledger
@@ -452,76 +368,34 @@ def verify_evidence_chain():
         h = temp.pop("hash")
         if hashlib.sha256(json.dumps(temp, sort_keys=True).encode()).hexdigest() != h:
             return {"valid": False, "status": "TAMPERED", "reason": "Payload modified"}
+    return {"valid": True, "status": "CHAIN INTACT", "chain_length": len(evidence_ledger)}
 
-    return {
-        "valid": True,
-        "status": "CHAIN INTACT (GENUINE)",
-        "chain_length": len(evidence_ledger),
-        "latest_hash": evidence_ledger[-1]["hash"],
-        "signature_scheme": "Ed25519",
-    }
-
-@app.get("/api/v1/evidence/bundle")
-def get_evidence_bundle():
-    return {
-        "version": 1,
-        "created_at": int(time.time()),
-        "content_hash": hashlib.sha256(json.dumps(evidence_ledger[-1], sort_keys=True).encode()).hexdigest(),
-        "signature_hex": "2045622138e64b9c612...ed25519_sig_value",
-        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEANY9KXZ3XyZ5k7k02rZq4/Yg5z1T5Zq\n-----END PUBLIC KEY-----",
-        "chain_context": {
-            "sequence": len(evidence_ledger),
-            "prev_hash": evidence_ledger[-1].get("previous_hash", "0" * 64),
-            "this_hash": evidence_ledger[-1]["hash"],
-        },
-    }
-
-# --- Detection Engines Status ---
 @app.get("/api/v1/engines/status")
 def get_engines_status():
     return {
         "active_detectors_count": 6,
         "detectors": [
-            {"name": "DDoS Detection", "algo": "Rate Limiting & Statistical Analysis", "status": "active"},
-            {"name": "C2 Beaconing", "algo": "Time-series analysis & Entropy checking", "status": "active"},
-            {"name": "DNS Tunnelling", "algo": "Length & Subdomain Entropy", "status": "active"},
-            {"name": "Encrypted Malware", "algo": "JA3 Fingerprinting", "status": "active"},
-            {"name": "Port Scanning", "algo": "Connection Tracking", "status": "active"},
-            {"name": "Data Exfiltration", "algo": "Baseline Deviation", "status": "active"},
+            {"name": "DDoS Detection", "status": "active"},
+            {"name": "C2 Beaconing", "status": "active"},
+            {"name": "DNS Tunnelling", "status": "active"},
         ],
     }
 
-# --- Retro-Hunt ---
-@app.post("/api/v1/retro-hunt/query")
-def execute_retro_hunt(body: RetroHuntRequest):
-    val = body.ioc_value.strip().lower()
-    matches = [
-        p for p in telemetry_buffer
-        if val in p.get("src_ip", "").lower() or val in p.get("dst_ip", "").lower() or val in p.get("dns_query", "").lower()
-    ]
-    return {
-        "ioc_type": body.ioc_type,
-        "ioc_value": body.ioc_value,
-        "matched_records": len(matches),
-        "results": matches[-50:],
-    }
-
-# --- System Configuration & Updates ---
-@app.get("/api/v1/system/configuration")
-def get_system_configuration():
-    return {
-        "operation_mode": "Read-Only Passive Monitoring",
-        "egress_rule": "DROP ALL (Hardware Enforced)",
-        "data_retention": "90 Days (Rolling Window)",
-        "console_chime": True,
-    }
-
-@app.get("/api/v1/updates/key")
-def get_update_verification_key():
-    return {
-        "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINY9KXZ3XyZ5k7k02rZq4/Yg5z1T5Zq3A9/Yg5z1T5Zq",
-        "enclave_mode": "Sealed Enclave Restrictions Active",
-    }
+# --- Demo Mode API endpoints (Kept strictly for Frontend testing) ---
+@app.post("/api/v1/demo/attack/{attack_type}")
+async def trigger_demo_attack(attack_type: str):
+    atk = attack_type.lower()
+    if atk in ["ddos", "ddos_attack"]:
+        for i in range(20):
+            await ingest_pipeline_event({"src_ip": f"198.51.100.{i+1}", "dst_ip": "10.0.0.1", "dst_port": 80, "protocol": "TCP", "tcp_flags": "SYN", "bytes": 54})
+            await asyncio.sleep(0.01)
+    elif atk in ["c2_beacon", "c2_beaconing"]:
+        for _ in range(5):
+            await ingest_pipeline_event({"src_ip": "192.168.1.50", "dst_ip": "185.220.101.1", "dst_port": 443, "protocol": "TLS", "bytes": 480})
+            await asyncio.sleep(0.05)
+    elif atk in ["dns_tunnel", "dns_tunnelling"]:
+        await ingest_pipeline_event({"src_ip": "192.168.1.75", "dst_ip": "8.8.8.8", "dst_port": 53, "protocol": "UDP", "dns_query": "4a8f9c1e02bd8a73fe492a.exfil.data.evil.com", "bytes": 210})
+    return {"status": "injected", "attack_type": atk}
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000
+    uvicorn.run("main:app", host="0.0.0.0", port=8000)
